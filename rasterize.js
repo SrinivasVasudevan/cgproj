@@ -51,6 +51,7 @@ var Eye = vec3.clone(defaultEye); // eye position in world space
 var Center = vec3.clone(defaultCenter); // view direction in world space
 var Up = vec3.clone(defaultUp); // view up vector in world spacesdasdasdasd
 
+/* game specific initializations */
 var whenToStart = [];
 var spawnedBullet = false;
 var spawnedBullet2 = false;
@@ -87,6 +88,7 @@ var multiplayer = true;
 
 var pMatrix = mat4.create(); // projection matrix
 mat4.ortho(pMatrix, -1, 1, -1, 1, 0.1, 10); // Orthographic projection
+
 //EXTRA CREDIT:
 
 var score = 0;
@@ -723,9 +725,11 @@ function handleKeyDown(event) {
 
         case "Digit1":
             //make it your own
-            makeItYourOwnMode = true
-            makeItYourOwnInit()
-            console.log(inputTriangles.length)
+            if (event.getModifierState("Shift")) {
+                makeItYourOwnMode = true
+                makeItYourOwnInit()
+                console.log(inputTriangles.length)
+            }
             break;
         case "KeyQ":
             translateModel(vec3.scale(temp, newAxis, viewDelta));
@@ -1044,6 +1048,7 @@ function handleKeyDown(event) {
 } // end handleKeyDown
 
 function correctStars() {
+    if (!makeItYourOwnMode) return
     var nonStar = 0
     for (var whichTriSet = 0; whichTriSet < numTriangleSets; whichTriSet++) {
         if (!inputTriangles[whichTriSet].star) {
@@ -1069,7 +1074,7 @@ function setupWebGL() {
 
     // Set up keys
     document.onkeydown = handleKeyDown; // call this when key pressed
-    if (makeItYourOwnMode) document.onkeyup = correctStars;
+    document.onkeyup = correctStars;
 
     var imageCanvas = document.getElementById("myImageCanvas"); // create a 2d canvas
     var cw = imageCanvas.width, ch = imageCanvas.height;
@@ -1640,7 +1645,7 @@ function moveProjectiles() {
     }
 }
 
-
+// credits : https://developer.mozilla.org/en-US/docs/Games/Techniques/3D_collision_detection
 function checkCollisionAABB(obj1, obj2) {
     return (
         obj1.minX < obj2.maxX &&
@@ -1674,6 +1679,7 @@ function updateBoundingBoxes() {
         const transformedVertices = model.vertices.map(v => applyMatrixToVertex(model.mMatrix, v));
         model.transformedVertices = transformedVertices;
 
+        //credit : https://developer.mozilla.org/en-US/docs/Games/Techniques/3D_collision_detection
         // Compute bounding box
         model.minX = Math.min(...transformedVertices.map(v => v[0]));
         model.maxX = Math.max(...transformedVertices.map(v => v[0]));
@@ -1718,7 +1724,8 @@ function detectCollisions() {
 
                     // Check if collision involves an ALIEN
                     if (obj1 != undefined && obj2 != undefined && (obj1.type.includes("ALIEN") || obj2.type.includes("ALIEN"))) {
-                        incrementScore(100); // Add 100 points for hitting an alien
+                        if (obj1.type == "ALIEN1" || obj2.type == "ALIEN1") incrementScore(100); // Add 100 points for hitting an alien
+                        if (obj1.type == "ALIEN2" || obj2.type == "ALIEN2") incrementScore(500); // Add 500 points for hitting a flagship alien
                         const alien = obj1.type.includes("ALIEN") ? obj1 : obj2
                         if (alien.type == "ALIEN1") totalAlienCount -= 1
                         if (alien.projectileTimer != undefined) clearInterval(alien.projectileTimer)
@@ -1793,7 +1800,7 @@ function detectCollisions() {
     }
 }
 
-
+// left right movement
 function npcMarch() {
 
     var lookAt = vec3.create(), viewRight = vec3.create(), temp = vec3.create();
