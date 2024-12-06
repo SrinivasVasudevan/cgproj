@@ -2,19 +2,26 @@
 <html>
 <head>
     <meta charset="UTF-8">
-    <title>Game with Score Display</title>
+    <title>Game with Power-Up Display</title>
     <link type="text/css" rel="stylesheet" href="rasterize.css">
     <script type="text/javascript" src="gl-matrix.js"></script>
     <script type="text/javascript" src="rasterize.js"></script>
     <style>
-        #scoreDisplay {
-            position: absolute; /* Place the score on top of the game screen */
-            top: 10px; /* Adjust to position it near the top */
-            left: 10px; /* Adjust to position it near the left edge */
-            font-size: 20px; /* Make it readable */
-            color: white; /* Contrast with the game background */
-            font-family: Arial, sans-serif;
+        #scoreDisplay, #levelDisplay, #powerUpDisplay {
+            position: absolute; /* Keep all displays on top of the game screen */
+            top: 10px; /* Adjust vertical position */
+            left: 10px; /* Adjust horizontal position */
+            margin-bottom: 5px; /* Add spacing between displays */
+            font-size: 20px; /* Set readable font size */
+            color: white; /* Set text color */
+            font-family: Arial, sans-serif; /* Use clean font style */
             z-index: 1000; /* Ensure it stays above other elements */
+        }
+        #levelDisplay {
+            top: 40px; /* Adjust position below the score */
+        }
+        #powerUpDisplay {
+            top: 70px; /* Adjust position below the level */
         }
     </style>
 </head>
@@ -22,5 +29,7 @@
     <canvas id="myImageCanvas" width="512" height="512"></canvas>
     <canvas id="myWebGLCanvas" width="512" height="512"></canvas> 
     <div id="scoreDisplay">Score: 0</div>
+    <div id="levelDisplay">Level: 1</div>
+    <div id="powerUpDisplay">Power-Up: None</div>
 </body>
 </html>
