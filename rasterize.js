@@ -12,7 +12,7 @@ var lightDiffuse = vec3.fromValues(1, 1, 1); // default light diffuse emission
 var lightSpecular = vec3.fromValues(1, 1, 1); // default light specular emission
 var lightPosition = vec3.fromValues(-0.5, 1.5, -0.5); // default light position
 var rotateTheta = Math.PI / 50; // how much to rotate models by with each key press
-
+var playerPosition = vec3.fromValues(0, 0, 0); // Initialize player's position
 /* webgl and geometry data */
 var gl = null; // the all powerful gl object. It's all here folks!
 var inputTriangles = []; // the triangle data as loaded from input files
@@ -54,6 +54,129 @@ var Up = vec3.clone(defaultUp); // view up vector in world spacesdasdasdasd
 var whenToStart = [];
 var spawnedBullet = false;
 var bulletRef;
+
+var playerScore = 0; // Track the player's score
+var playerLives = 1; // Number of lives or health points
+
+var activeAlienProjectiles = []; // Array to manage active alien projectiles
+var activeBullets = []; // Array to manage player bullets
+
+var alienMotionSpeed = 0.01; // Speed of alien descent
+var alienDescentInterval = 1000; // Interval between descent steps
+
+var isGameOver = false; // Game state flag
+
+
+var descendingAliens = [];
+let descendingIndex = 2;
+let descendingCount = 0;
+var alienProjectileTimers = [];
+
+
+var marchIndex = 1;
+var marchDist = 0.1;
+
+var npcMotionInt;
+var npcMarchInt;
+
+
+var pMatrix = mat4.create(); // projection matrix
+mat4.ortho(pMatrix, -1, 1, -1, 1, 0.1, 10); // Orthographic projection
+//EXTRA CREDIT:
+
+var score = 0;
+let galaxianMusic = new Audio('261173__portwain__galaxian-arcade-game.wav');
+galaxianMusic.loop = true; // Enable looping
+galaxianMusic.volume = 1.0; // Adjust volume as needed
+
+let shotSound = new Audio('478331__joao_janz__retro-laser-blaster-1_1.wav');
+
+
+function playBackgroundMusic() {
+    backgroundMusic.play().catch((error) => console.log("Background music failed to play:", error));
+}
+
+function playShotSound() {
+    const shootSound = new Audio("478331__joao_janz__retro-laser-blaster-1_1.wav");
+    shootSound.currentTime = 0; // Reset sound to start
+    shootSound.play().catch((error) => console.log("Shot sound failed to play:", error));
+}
+function initializeShotSound() {
+    document.body.addEventListener('keydown', (event) => {
+        if (event.code === "Space") {
+            playShotSound();
+        }
+    }, { once: true }); // Ensures the event runs only once
+}
+
+function incrementScore(points = 100) {
+    score += points;
+    updateScoreDisplay();
+}
+
+function updateScoreDisplay() {
+    const scoreElement = document.getElementById("scoreDisplay");
+    if (scoreElement) {
+        console.log(`Updating score display to: ${score}`); // Debug log
+        scoreElement.textContent = `Score: ${score}`;
+    }
+}
+function incrementScore() {
+    score += 100; // Increase score by 100 per hit
+    updateScoreDisplay();
+}
+
+var isFirstPerson = false; // Default to third-person view
+
+function toggleCameraView() {
+    isFirstPerson = !isFirstPerson; // Toggle the camera view mode
+    if (isFirstPerson) {
+        Eye = vec3.fromValues(0.5, -1.0, -0.5);
+        mat4.perspective(pMatrix, 0.5 * Math.PI, 1, 0.1, 10); // create projection matrix
+    } else {
+        // Revert Eye, Center, and Up to default third-person perspective
+        Eye = vec3.clone(defaultEye);
+        Center = vec3.clone(defaultCenter);
+        Up = vec3.clone(defaultUp);
+        mat4.ortho(pMatrix, -1, 1, -1, 1, 0.1, 10); // Orthographic projection
+    }
+    console.log(`Camera mode: ${isFirstPerson ? 'First-Person' : 'Third-Person'}`);
+}
+
+
+var maxSpeed = 0.1; // Maximum speed
+var acceleration = 0.005; // Rate of acceleration
+var deceleration = 0.002; // Rate of deceleration
+
+
+function applyMovement() {
+    // Update the player's position using the current velocity
+    translateModel(velocity);
+}
+
+var alienSpeed = 0; // Speed of alien descent
+var currentLevel = 1;
+var alienSpeedMultiplier = 1.0; // Initial speed multiplier
+
+function advanceToNextLevel() {
+    currentLevel++;
+    alienSpeedMultiplier += 0.6; // Increase speed by 0.1 per level
+    console.log(`Level ${currentLevel}: Alien speed is now ${alienSpeedMultiplier}`);
+    updateLevelDisplay(); // Update the on-screen level display
+}
+
+function updateLevelDisplay() {
+    const levelElement = document.getElementById("levelDisplay");
+    if (levelElement) {
+        levelElement.textContent = `Level: ${currentLevel}`;
+    }
+}
+function updatePlayerPosition() {
+    const playerModel = inputTriangles.find(model => model.type === "PLAYER");
+    if (playerModel) {
+        vec3.copy(playerPosition, playerModel.translation);
+    }
+}
 
 // ASSIGNMENT HELPER FUNCTIONS
 
@@ -104,7 +227,6 @@ function hyperSpaceJump(viewDelta) {
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(inputTriangles[whichTriSet].glVertices), gl.STATIC_DRAW); // data in
     }
 }
-
 function spawnBullet() {
     console.log('spawnBullet')
     var maxCorner = vec3.fromValues(Number.MIN_VALUE, Number.MIN_VALUE, Number.MIN_VALUE); // bbox corner
@@ -152,6 +274,7 @@ function spawnBullet() {
     if (inputTriangles[inputTriangles.length - 1].translation == null) inputTriangles[inputTriangles.length - 1].translation = vec3.fromValues(0, 0, 0); // no translation
     inputTriangles[inputTriangles.length - 1].xAxis = vec3.fromValues(1, 0, 0); // model X axis
     inputTriangles[inputTriangles.length - 1].yAxis = vec3.fromValues(0, 1, 0); // model Y axis
+    inputTriangles[inputTriangles.length - 1].motion = vec3.fromValues(0, 0.1, 0); // Add upward motion
     inputTriangles[inputTriangles.length - 1].textureImage = new Image();
     loadTextureImage(inputTriangles, inputTriangles.length - 1, inputTriangles[inputTriangles.length - 1].material.texture);
 
@@ -173,8 +296,200 @@ function spawnBullet() {
     } // end for vertices in set
     vec3.scale(inputTriangles[inputTriangles.length - 1].center, inputTriangles[inputTriangles.length - 1].center, 1 / numVerts); // avg ctr sum
     bufferBindings(inputTriangles.length - 1);
-
 }
+
+// Change alien color
+function toggleAlienAppearance() {
+    for (let i = 0; i < inputTriangles.length; i++) {
+        const model = inputTriangles[i];
+        if (model.type === "ALIEN1" || model.type === "ALIEN2") {
+            if (!model.toggleState) {
+                model.toggleState = true;
+            } else {
+                model.toggleState = !model.toggleState;
+            }
+            // Alternate color 
+            model.material.ambient = model.toggleState ? [1, 0, 0] : [0, 1, 0];
+            model.material.diffuse = model.toggleState ? [1, 0.5, 0.5] : [0.5, 1, 0.5];
+        }
+    }
+}
+
+
+function spawnAlienProjectiles(alien) {
+    const angles = [-0.1, 0, -0.2]; // Angular offsets for multiple projectiles
+    const baseSpeed = -0.05;
+
+    if (!alien.startMotion) return;
+
+    var maxCorner = vec3.fromValues(Number.MIN_VALUE, Number.MIN_VALUE, Number.MIN_VALUE); // bbox corner
+    var minCorner = vec3.fromValues(Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE); // other corner
+    angles.forEach(angle => {
+        const motion = vec3.create();
+        vec3.set(motion, alien.translation[0] + angle, baseSpeed, 0); // Random speed
+
+        const projectile =
+        {
+            "material": { "ambient": [1.0, 1.0, 1.0], "diffuse": [0.6, 0.4, 0.4], "specular": [0.3, 0.3, 0.3], "n": 11, "alpha": 1.0, "texture": "sky.jpg" },
+            "vertices": [
+                [0.4, 0.4, 0.4], [0.45, 0.4, 0.4], [0.4, 0.45, 0.4], [0.45, 0.45, 0.4],
+                [0.4, 0.4, 0.4], [0.45, 0.4, 0.4], [0.4, 0.45, 0.4], [0.45, 0.45, 0.4],
+                [0.4, 0.4, 0.4], [0.4, 0.4, 0.4], [0.4, 0.45, 0.4], [0.4, 0.45, 0.4],
+                [0.45, 0.4, 0.4], [0.45, 0.45, 0.4], [0.45, 0.4, 0.4], [0.45, 0.45, 0.4],
+                [0.4, 0.45, 0.4], [0.45, 0.45, 0.4], [0.4, 0.45, 0.4], [0.45, 0.45, 0.4],
+                [0.4, 0.4, 0.4], [0.45, 0.4, 0.4], [0.4, 0.4, 0.4], [0.45, 0.4, 0.4]
+            ],
+            "normals": [[0, 0, -1], [0, 0, -1], [0, 0, -1], [0, 0, -1],
+            [0, 0, 1], [0, 0, 1], [0, 0, 1], [0, 0, 1],
+            [-1, 0, 0], [-1, 0, 0], [-1, 0, 0], [-1, 0, 0],
+            [1, 0, 0], [1, 0, 0], [1, 0, 0], [1, 0, 0],
+            [0, -1, 0], [0, -1, 0], [0, -1, 0], [0, -1, 0],
+            [0, 1, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0]
+            ],
+            "uvs": [[0, 0], [1, 0], [0, 1], [1, 1],
+            [0, 0], [1, 0], [0, 1], [1, 1],
+            [0, 0], [1, 0], [0, 1], [1, 1],
+            [0, 0], [1, 0], [0, 1], [1, 1],
+            [0, 0], [1, 0], [0, 1], [1, 1],
+            [0, 0], [1, 0], [0, 1], [1, 1],
+            [0, 0], [1, 0], [0, 1], [1, 1]
+            ],
+            "triangles": [[0, 1, 2], [2, 3, 1], [4, 5, 6], [6, 7, 5], [8, 9, 10], [10, 11, 9], [12, 13, 14], [14, 15, 13], [16, 17, 18], [18, 19, 17], [20, 21, 22], [22, 23, 21]],
+            "type": "ALIEN_PROJECTILE"
+        }
+        inputTriangles[inputTriangles.length] = projectile;
+        numTriangleSets = inputTriangles.length
+        inputTriangles[inputTriangles.length - 1].translation = JSON.parse(JSON.stringify(alien.translation))
+
+        inputTriangles[inputTriangles.length - 1].center = vec3.clone(alien.center)// center point of tri set
+        inputTriangles[inputTriangles.length - 1].on = false; // not highlighted
+        if (inputTriangles[inputTriangles.length - 1].translation == null) inputTriangles[inputTriangles.length - 1].translation = vec3.fromValues(0, 0, 0); // no translation
+        inputTriangles[inputTriangles.length - 1].xAxis = vec3.fromValues(1, 0, 0); // model X axis
+        inputTriangles[inputTriangles.length - 1].yAxis = vec3.fromValues(0, 1, 0); // model Y axis
+        inputTriangles[inputTriangles.length - 1].motion = motion // Add upward motion
+        inputTriangles[inputTriangles.length - 1].textureImage = new Image();
+        loadTextureImage(inputTriangles, inputTriangles.length - 1, inputTriangles[inputTriangles.length - 1].material.texture);
+
+        // set up the vertex and normal arrays, define model center and axes
+        inputTriangles[inputTriangles.length - 1].glVertices = []; // flat coord list for webgl
+        inputTriangles[inputTriangles.length - 1].glNormals = []; // flat normal list for webgl
+        inputTriangles[inputTriangles.length - 1].gluvs = [];
+        var numVerts = inputTriangles[inputTriangles.length - 1].vertices.length; // num vertices in tri set
+        for (var whichSetVert = 0; whichSetVert < numVerts; whichSetVert++) { // verts in set
+            vtxToAdd = inputTriangles[inputTriangles.length - 1].vertices[whichSetVert]; // get vertex to add
+            normToAdd = inputTriangles[inputTriangles.length - 1].normals[whichSetVert]; // get normal to add
+            uvs = inputTriangles[inputTriangles.length - 1].uvs[whichSetVert];
+            inputTriangles[inputTriangles.length - 1].glVertices.push(vtxToAdd[0], vtxToAdd[1], vtxToAdd[2]); // put coords in set coord list
+            inputTriangles[inputTriangles.length - 1].glNormals.push(normToAdd[0], normToAdd[1], normToAdd[2]); // put normal in set coord list
+            inputTriangles[inputTriangles.length - 1].gluvs.push(uvs[0], uvs[1], 1.0);
+            vec3.max(maxCorner, maxCorner, vtxToAdd); // update world bounding box corner maxima
+            vec3.min(minCorner, minCorner, vtxToAdd); // update world bounding box corner minima
+            vec3.add(inputTriangles[inputTriangles.length - 1].center, inputTriangles[inputTriangles.length - 1].center, vtxToAdd); // add to ctr sum
+        } // end for vertices in set
+        vec3.scale(inputTriangles[inputTriangles.length - 1].center, inputTriangles[inputTriangles.length - 1].center, 1 / numVerts); // avg ctr sum
+        bufferBindings(inputTriangles.length - 1);
+
+
+        //projectiles.push(projectile);
+    });
+}
+
+
+function startAlienDescent() {
+
+
+    setInterval(() => {
+
+        if (descendingIndex >= inputTriangles.length) return;
+        if (descendingCount == 2) return;
+
+        let alien1, alien2;
+
+        if (descendingCount == 1)
+            for (let tri = 0; tri < inputTriangles.length; tri++) {
+                if (inputTriangles[tri] == undefined || !inputTriangles[tri].type.includes("ALIEN1")) continue
+                if (inputTriangles[tri].startMotion) alien1 = inputTriangles[tri]
+                else {
+                    alien2 = inputTriangles[tri]
+                    descendingIndex += 1;
+                    break
+                }
+            }
+
+        else
+
+            for (let tri = 0; tri < inputTriangles.length; tri++) {
+                if (inputTriangles[tri] == undefined || !inputTriangles[tri].type.includes("ALIEN1")) continue
+                if (alien1 == undefined) {
+                    alien1 = inputTriangles[tri]
+                    descendingIndex += 1;
+                }
+                else {
+                    alien2 = inputTriangles[tri]
+                    descendingIndex += 1;
+                }
+            }
+        if (!alien1.startMotion) {
+            alien1.startMotion = true; // Mark alien for descent
+            alien1.projectileTimer = setInterval(() => spawnAlienProjectiles(alien1), 2000)
+        }
+        if (!alien2.startMotion) {
+            alien2.startMotion = true; // Mark alien for descent
+            alien2.projectileTimer = setInterval(() => spawnAlienProjectiles(alien2), 2000)
+        }
+
+    }, 1000); // Stagger descent every second
+}
+
+function clearAlienProjectileTimers() {
+    alienProjectileTimers.forEach(clearInterval);
+    alienProjectileTimers = [];
+}
+
+function endGame() {
+    console.log("Game Over!");
+
+    // Retrieve the canvas and context safely
+    var canvas = document.getElementById("myImageCanvas");
+    if (!canvas) {
+        console.error("Canvas element not found.");
+        return;
+    }
+
+    var ctx = canvas.getContext("2d");
+    if (!ctx) {
+        console.error("Failed to get canvas context.");
+        return;
+    }
+
+    // Safely set font and display game over message
+    ctx.font = "20px Arial";
+    ctx.fillText("Game Over!", canvas.width / 2, canvas.height / 2);
+    var bkgdImage = new Image();
+    bkgdImage.crossOrigin = "Anonymous";
+    // credit for the image: https://i.pinimg.com/736x/2c/57/5b/2c575b12076fc6ee07710ed743472086.jpg
+    bkgdImage.src = "gameover.jpg";
+    var cw = canvas.width, ch = canvas.height;
+    bkgdImage.onload = function() {
+        var iw = bkgdImage.width, ih = bkgdImage.height;
+        ctx.drawImage(bkgdImage, 0, 0, iw, ih, 0, 0, cw, ch);
+
+    }
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); // clear frame/depth buffers
+    clearInterval(npcMarchInt)
+    clearInterval(npcMotionInt)
+
+    for (var tri = 0; tri < inputTriangles.length; tri++) {
+        if (inputTriangles[tri] != undefined && inputTriangles[tri].projectileTimer != undefined) clearInterval(inputTriangles[tri].projectileTimer)
+    }
+
+    clearAlienProjectileTimers(); // Stop projectile timers
+    window.cancelAnimationFrame(renderModels); // Halt rendering
+}
+
+
+
+
 
 
 // does stuff when keys are pressed
@@ -214,12 +529,83 @@ function handleKeyDown(event) {
     handleKeyDown.whichOn = handleKeyDown.whichOn == undefined ? -1 : handleKeyDown.whichOn; // nothing selected initially
     handleKeyDown.modelOn = handleKeyDown.modelOn == undefined ? inputTriangles[0] : handleKeyDown.modelOn; // nothing selected initially
 
+    function makeItYourOwnInit() {
+        var maxCorner = vec3.fromValues(Number.MIN_VALUE, Number.MIN_VALUE, Number.MIN_VALUE); // bbox corner
+        var minCorner = vec3.fromValues(Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE); // other corner
+        var starTrianglesIndex = 0;
+        for (var whichSet = 0; whichSet < numTriangleSets; whichSet++) { // for each tri set
+            if (inputTriangles[whichSet] != undefined && inputTriangles[whichSet].star && makeItYourOwnMode) {
+                var sign = 1;
+                starTrianglesIndex = whichSet
+                for (var starCount = 1; starCount < 50; starCount++) {
+                    inputTriangles.push(JSON.parse(JSON.stringify(inputTriangles[whichSet])))
+                    const star = inputTriangles[inputTriangles.length - 1]
+                    var randomNumX = (Math.random() * 8)
+                    var randomNumY = (Math.random() * 15)
+                    sign *= -1
+
+                    star.vertices[0][0] *= sign * randomNumX
+                    star.vertices[0][2] *= sign * randomNumY
+                    star.vertices[1][0] *= sign * randomNumX
+                    star.vertices[1][2] *= sign * randomNumY
+                    star.vertices[2][0] *= sign * randomNumX
+                    star.vertices[2][2] *= sign * randomNumY
+                    numTriangleSets = inputTriangles.length
+                    star.translation = JSON.parse(JSON.stringify(inputTriangles[0].translation))
+                    bulletRef = star
+
+                    star.center = vec3.fromValues(0, 0, 0);  // center point of tri set
+                    star.on = false; // not highlighted
+                    if (star.translation == null) star.translation = vec3.fromValues(0, 0, 0); // no translation
+                    star.xAxis = vec3.fromValues(1, 0, 0); // model X axis
+                    star.yAxis = vec3.fromValues(0, 1, 0); // model Y axis
+                    star.motion = vec3.fromValues(0, 0.1, 0); // Add upward motion
+                    star.textureImage = new Image();
+                    loadTextureImage(inputTriangles, inputTriangles.length - 1, star.material.texture);
+
+                    // set up the vertex and normal arrays, define model center and axes
+                    star.glVertices = []; // flat coord list for webgl
+                    star.glNormals = []; // flat normal list for webgl
+                    star.gluvs = [];
+                    var numVerts = star.vertices.length; // num vertices in tri set
+                    for (var whichSetVert = 0; whichSetVert < numVerts; whichSetVert++) { // verts in set
+                        vtxToAdd = star.vertices[whichSetVert]; // get vertex to add
+                        normToAdd = star.normals[whichSetVert]; // get normal to add
+                        uvs = star.uvs[whichSetVert];
+                        star.glVertices.push(vtxToAdd[0], vtxToAdd[1], vtxToAdd[2]); // put coords in set coord list
+                        star.glNormals.push(normToAdd[0], normToAdd[1], normToAdd[2]); // put normal in set coord list
+                        star.gluvs.push(uvs[0], uvs[1], 1.0);
+                        vec3.max(maxCorner, maxCorner, vtxToAdd); // update world bounding box corner maxima
+                        vec3.min(minCorner, minCorner, vtxToAdd); // update world bounding box corner minima
+                        vec3.add(star.center, star.center, vtxToAdd); // add to ctr sum
+                    } // end for vertices in set
+                    vec3.scale(star.center, star.center, 1 / numVerts); // avg ctr sum
+                    bufferBindings(inputTriangles.length - 1);
+                }
+                break;
+
+            }
+        }
+
+    }
+
+    var newAxis = vec3.create()
+    newAxis = vec3.cross(newAxis, Up, viewRight)
 
     switch (event.code) {
 
 
         case "Digit1":
             //make it your own
+            makeItYourOwnMode = true
+            makeItYourOwnInit()
+            console.log(inputTriangles.length)
+            break;
+        case "KeyQ":
+            translateModel(vec3.scale(temp, newAxis, viewDelta));
+            break;
+        case "KeyE":
+            translateModel(vec3.scale(temp, newAxis, -viewDelta));
             break;
         case "ArrowRight":
             //translate right
@@ -227,6 +613,7 @@ function handleKeyDown(event) {
             //translateModel(vec3.scale(temp, viewRight, viewDelta));
             translateModel(vec3.scale(temp, viewRight, viewDelta));
             rotateModel(lookAt, dirEnum.POSITIVE);
+
             break;
         case "ArrowLeft":
             //translate left
@@ -238,7 +625,7 @@ function handleKeyDown(event) {
             //move up / forward
             //hyperspaceJump
             translateModel(vec3.scale(temp, Up, viewDelta));
-            //hyperSpaceJump(viewDelta);
+            if (makeItYourOwnMode) hyperSpaceJump(viewDelta);
             break;
         case "ArrowDown":
             //move back
@@ -246,9 +633,22 @@ function handleKeyDown(event) {
             //hyperSpaceJump(viewDelta);
             break;
         case "Space":
-            if (!spawnedBullet)
-                spawnBullet()
+            // Shooting action
+            console.log(spawnedBullet, 'pressed')
+            if (!spawnedBullet) {
+                spawnBullet(); // Spawn bullet
+                playShotSound(); // Play shooting sound
+                updateScoreDisplay(); // Update the display
+            }
             break;
+        case "KeyC":
+            toggleCameraView();
+            break;
+        case "KeyL":
+            advanceToNextLevel(); // Advance to the next level
+            break;
+
+
 
         //make it your own
         //case "Digit1":
@@ -392,9 +792,7 @@ function correctStars() {
             nonStar += 1;
             continue
         }
-        console.log(starTriangles[whichTriSet], inputTriangles[whichTriSet])
         inputTriangles[whichTriSet] = JSON.parse(JSON.stringify(starTriangles[whichTriSet]))
-        console.log('corrected', starTriangles[whichTriSet], inputTriangles[whichTriSet])
         var numVerts = inputTriangles[whichTriSet].vertices.length; // num vertices in tri set
         inputTriangles[whichTriSet].glVertices = []; // flat coord list for webgl
         for (whichSetVert = 0; whichSetVert < numVerts; whichSetVert++) { // verts in set
@@ -421,7 +819,7 @@ function setupWebGL() {
     var bkgdImage = new Image();
     bkgdImage.crossOrigin = "Anonymous";
     // credit for the image: https://i.pinimg.com/736x/2c/57/5b/2c575b12076fc6ee07710ed743472086.jpg
-    bkgdImage.src = "blackbg.jpg";
+    bkgdImage.src = "stars.jpg";
     bkgdImage.onload = function() {
         var iw = bkgdImage.width, ih = bkgdImage.height;
         imageContext.drawImage(bkgdImage, 0, 0, iw, ih, 0, 0, cw, ch);
@@ -476,28 +874,6 @@ function loadModels() {
 
             var moveAxis = [viewRight, Up, lookAt];
             numTriangleSets = inputTriangles.length; // remember how many tri sets
-            var starTrianglesIndex = 0;
-            console.log(makeItYourOwnMode)
-            for (var whichSet = 0; whichSet < numTriangleSets; whichSet++) { // for each tri set
-                if (inputTriangles[whichSet].star && makeItYourOwnMode) {
-                    var sign = 1;
-                    starTrianglesIndex = whichSet
-                    for (var starCount = 1; starCount < 150; starCount++) {
-                        inputTriangles[whichSet + starCount] = JSON.parse(JSON.stringify(inputTriangles[whichSet]))
-                        var randomNumX = (Math.random() * 8)
-                        var randomNumY = (Math.random() * 15)
-                        sign *= -1
-                        inputTriangles[whichSet + starCount].vertices[0][0] *= sign * randomNumX
-                        inputTriangles[whichSet + starCount].vertices[0][2] *= sign * randomNumY
-                        inputTriangles[whichSet + starCount].vertices[1][0] *= sign * randomNumX
-                        inputTriangles[whichSet + starCount].vertices[1][2] *= sign * randomNumY
-                        inputTriangles[whichSet + starCount].vertices[2][0] *= sign * randomNumX
-                        inputTriangles[whichSet + starCount].vertices[2][2] *= sign * randomNumY
-                    }
-                    break;
-
-                }
-            }
 
             numTriangleSets = inputTriangles.length; // remember how many tri sets
             var alienTrianglesIndex = numTriangleSets;
@@ -858,59 +1234,144 @@ function distanceFunctionY(a, b) {
     return Math.sqrt(Math.abs(Math.pow(a[1] - b[1], 2)))
 }
 
+// function npcMotion() {
+//     var start = 1;
+
+//     // set up needed view params
+//     var lookAt = vec3.create(), viewRight = vec3.create(), temp = vec3.create(); // lookat, right & temp vectors
+//     lookAt = vec3.normalize(lookAt, vec3.subtract(temp, Center, Eye)); // get lookat vector
+//     viewRight = vec3.normalize(viewRight, vec3.cross(temp, lookAt, Up)); // get view right vector
+
+//     for (var whichTriSet = start; whichTriSet < numTriangleSets; whichTriSet++) {
+//         const model = inputTriangles[whichTriSet];
+
+//         // Validate the model and startMotion property
+//         if (!model) {
+//             console.error(`Model at index ${whichTriSet} is undefined.`);
+//             continue;
+//         }
+
+//         if (!model.startMotion) {
+//             console.warn(`Model at index ${whichTriSet} does not have startMotion property.`);
+//             continue;
+//         }
+
+//         var temp = vec3.create();
+//         var sinusoidAxis = vec3.create();
+//         vec3.subtract(sinusoidAxis, inputTriangles[0].center, model.center);
+//         model.sinusoidAxis = sinusoidAxis;
+
+//         var moveAxis = [viewRight, sinusoidAxis, lookAt];
+//         var movement = [
+//             Math.sin(Math.PI * Math.PI * distanceFunctionY(model.center, model.originLocation)) * 0.01,
+//             0.001,
+//             0,
+//         ];
+
+//         for (var whichAxis = 0; whichAxis < 3; whichAxis++) {
+//             var offset = vec3.create();
+//             vec3.scale(offset, moveAxis[whichAxis], movement[whichAxis]);
+//             vec3.add(model.translation, model.translation, offset);
+//         }
+
+//         var offset = vec3.create();
+//         vec3.scale(offset, Up, -0.001);
+//         vec3.add(model.translation, model.translation, offset);
+//         model.center = model.translation;
+
+//         if (model.center[1] < -0.95) {
+//             var offset = vec3.create();
+//             vec3.scale(offset, Up, 2.0);
+//             vec3.add(model.translation, model.translation, offset);
+//         }
+//     }
+// }
+
 function npcMotion() {
     var start = 1;
+    var lookAt = vec3.create(), viewRight = vec3.create(), temp = vec3.create();
+    vec3.normalize(lookAt, vec3.subtract(temp, Center, Eye));
+    vec3.normalize(viewRight, vec3.cross(temp, lookAt, Up));
 
-    // set up needed view params
-    var lookAt = vec3.create(), viewRight = vec3.create(), temp = vec3.create(); // lookat, right & temp vectors
-    lookAt = vec3.normalize(lookAt, vec3.subtract(temp, Center, Eye)); // get lookat vector
-    viewRight = vec3.normalize(viewRight, vec3.cross(temp, lookAt, Up)); // get view right vector
+    npcMotionInt = setInterval(() => {
 
+        for (var whichTriSet = start; whichTriSet < numTriangleSets; whichTriSet++) {
+            if (inputTriangles[whichTriSet] == undefined) continue;
+            if (inputTriangles[whichTriSet].type != undefined && !inputTriangles[whichTriSet].type.includes("ALIEN")) continue;
+            const model = inputTriangles[whichTriSet];
 
+            if (!model || !model.startMotion) continue;
 
-    for (var whichTriSet = start; whichTriSet < numTriangleSets; whichTriSet++) {
-        if (!inputTriangles[whichTriSet].startMotion) continue
-        var temp = vec3.create();
-        var sinusoidAxis = vec3.create();
-        vec3.subtract(sinusoidAxis, inputTriangles[0].center, inputTriangles[whichTriSet].center)
-        inputTriangles[whichTriSet].sinusoidAxis = sinusoidAxis;
-        var moveAxis = [viewRight, sinusoidAxis, lookAt];
-        var movement = [Math.sin(Math.PI * Math.PI * distanceFunctionY(inputTriangles[whichTriSet].center, inputTriangles[whichTriSet].originLocation)) * 0.01, 0.001, 0]
-        //var movement = [0, 0.001, 0]
-        for (var whichAxis = 0; whichAxis < 3; whichAxis++) {
-            var offset = vec3.create();
-            vec3.scale(offset, moveAxis[whichAxis], movement[whichAxis]);
-            vec3.add(inputTriangles[whichTriSet].translation, inputTriangles[whichTriSet].translation, offset);
+            var sinusoidAxis = vec3.create();
+            vec3.subtract(sinusoidAxis, inputTriangles[0].center, model.center);
+            model.sinusoidAxis = sinusoidAxis;
+            var moveAxis = [viewRight, sinusoidAxis, lookAt];
+            var randomAmplitude = model.amplitude || (model.amplitude = Math.random() * 0.1 + 0.1);
+
+            var movement = [
+                Math.sin(Date.now() / 500 + whichTriSet) * randomAmplitude, // Randomized sinusoidal motion
+                0.015 * alienSpeedMultiplier,
+                0,
+            ];
+
+            for (var whichAxis = 0; whichAxis < 3; whichAxis++) {
+                var offset = vec3.create();
+                vec3.scale(offset, moveAxis[whichAxis], movement[whichAxis]);
+                vec3.add(model.translation, model.translation, offset);
+            }
+
+            model.center = vec3.clone(model.translation);
+
+            if (model.center[1] < -1.0) {
+                vec3.scaleAndAdd(model.translation, model.translation, Up, 2.0);
+                model.center = vec3.clone(model.translation);
+            }
         }
 
-        var offset = vec3.create();
-        vec3.scale(offset, Up, -0.001);
-        vec3.add(inputTriangles[whichTriSet].translation, inputTriangles[whichTriSet].translation, offset);
-        inputTriangles[whichTriSet].center = inputTriangles[whichTriSet].translation
-
-        if (inputTriangles[whichTriSet].center[1] < -0.95) {
-            var offset = vec3.create();
-            vec3.scale(offset, Up, 2.0);
-            vec3.add(inputTriangles[whichTriSet].translation, inputTriangles[whichTriSet].translation, offset);
-        }
-    }
-
+    }, 100); // Stagger descent every second
 }
+
+
 
 function bulletMove() {
     if (spawnedBullet == false) return
     var temp = vec3.create()
     var offset = vec3.scale(temp, Up, 0.1);
-    vec3.add(inputTriangles[inputTriangles.length - 1].translation, inputTriangles[inputTriangles.length - 1].translation, offset);
 
+    const bullet = inputTriangles.find(model => model.type === "BULLET");
+    vec3.add(bullet.translation, bullet.translation, offset);
+    if (bullet.translation[1] > 1.5 || bullet.translation[1] < -1.0) {
+        if (bullet.type === "BULLET") spawnedBullet = false; // Allow another bullet
+        inputTriangles.splice(inputTriangles.findIndex(model => model.type == "BULLET"), 1);
+    }
 }
+
+function moveProjectiles() {
+    for (let i = 0; i < inputTriangles.length; i++) {
+        if (inputTriangles[i] == undefined) continue
+        const obj = inputTriangles[i];
+        if (obj.type === "ALIEN_PROJECTILE" || obj.type === "BULLET") {
+            vec3.add(obj.translation, obj.translation, obj.motion);
+            // Remove if out of bounds
+            if (obj.translation[1] > 1.5 || obj.translation[1] < -1.0 || obj.translation[0] > 1.0 || obj.translation[0] < -1.0) {
+                if (obj.type === "BULLET") spawnedBullet = false; // Allow another bullet
+                //inputTriangles.splice(i, 1);
+                //i--;
+                inputTriangles[i] = undefined
+            }
+        }
+    }
+}
+
 
 function checkCollisionAABB(obj1, obj2) {
     return (
         obj1.minX < obj2.maxX &&
         obj1.maxX > obj2.minX &&
         obj1.minY < obj2.maxY &&
-        obj1.maxY > obj2.minY
+        obj1.maxY > obj2.minY &&
+        obj1.minZ <= obj2.maxZ &&
+        obj1.maxZ >= obj2.minZ
     );
 }
 
@@ -922,39 +1383,123 @@ function applyMatrixToVertex(matrix, vertex) {
 
 function updateBoundingBoxes() {
     for (let i = 0; i < inputTriangles.length; i++) {
-        let vertices = JSON.parse(JSON.stringify(inputTriangles[i].vertices));
-        let mMatrix = JSON.parse(JSON.stringify(inputTriangles[i].mMatrix)); // Assumes each triangle set has its own model matrix
+        if (inputTriangles[i] == undefined) continue
+        const model = inputTriangles[i];
+        if (!model || !model.vertices) {
+            console.warn(`Skipping bounding box update for model at index ${i}`);
+            continue;
+        }
 
-        let transformedVertices = JSON.parse(JSON.stringify(vertices.map(v => applyMatrixToVertex(mMatrix, v))));
-        inputTriangles[i].transformedVertices = JSON.parse(JSON.stringify(transformedVertices))
-        //console.log(i, inputTriangles[i].transformedVertices)
-        //console.log(transformedVertices)
+        if (!model.mMatrix) {
+            model.mMatrix = mat4.create(); // Default to identity matrix
+        }
 
-        inputTriangles[i].minX = Math.min(...transformedVertices.map(v => v[0]));
-        inputTriangles[i].maxX = Math.max(...transformedVertices.map(v => v[0]));
-        inputTriangles[i].minY = Math.min(...transformedVertices.map(v => v[1]));
-        inputTriangles[i].maxY = Math.max(...transformedVertices.map(v => v[1]));
-        inputTriangles[i].minZ = Math.min(...transformedVertices.map(v => v[2]));
-        inputTriangles[i].maxZ = Math.max(...transformedVertices.map(v => v[2]));
+        const transformedVertices = model.vertices.map(v => applyMatrixToVertex(model.mMatrix, v));
+        model.transformedVertices = transformedVertices;
+
+        // Compute bounding box
+        model.minX = Math.min(...transformedVertices.map(v => v[0]));
+        model.maxX = Math.max(...transformedVertices.map(v => v[0]));
+        model.minY = Math.min(...transformedVertices.map(v => v[1]));
+        model.maxY = Math.max(...transformedVertices.map(v => v[1]));
+        model.minZ = Math.min(...transformedVertices.map(v => v[2]));
+        model.maxZ = Math.max(...transformedVertices.map(v => v[2]));
     }
 }
+
+
 
 function detectCollisions() {
     updateBoundingBoxes();
 
-
-
     for (let i = 0; i < inputTriangles.length; i++) {
-        if (inputTriangles[inputTriangles.length - 1].type == "BULLET" && inputTriangles[i].type != "BULLET") {
-            //console.log(inputTriangles[inputTriangles.length - 1].transformedVertices, inputTriangles[0].transformedVertices, inputTriangles[0].minX, inputTriangles[0].maxX, inputTriangles[0].minY, inputTriangles[0].maxY, inputTriangles[inputTriangles.length - 1].minX, inputTriangles[inputTriangles.length - 1].maxX, inputTriangles[inputTriangles.length - 1].minY, inputTriangles[inputTriangles.length - 1].maxY)
-            if (checkCollisionAABB(inputTriangles[i], inputTriangles[inputTriangles.length - 1]) || checkCollisionAABB(inputTriangles[inputTriangles.length - 1], inputTriangles[i]))
-                console.log(`Collision detected between triangle set ${i} and something`);
+        if (inputTriangles[i] == undefined) continue
+        for (let j = i + 1; j < inputTriangles.length; j++) {
+            if (inputTriangles[j] == undefined) continue
+            const obj1 = inputTriangles[i];
+            const obj2 = inputTriangles[j];
+
+            if (obj1.type !== obj2.type && checkCollisionAABB(obj1, obj2)) {
+                if (obj1.type === "PLAYER" || obj2.type === "PLAYER") {
+                    if (obj1.type == "BULLET" || obj2.type == "BULLET") continue;
+                    if (obj1.type == "STAR" || obj2.type == "STAR") continue;
+                    endGame();
+                    return;
+                }
+
+                if (obj1.type === "BULLET" || obj2.type === "BULLET") {
+                    spawnedBullet = false; // Allow new bullet
+
+                    // Check if collision involves an ALIEN
+                    if (obj1 != undefined && obj2 != undefined && (obj1.type.includes("ALIEN") || obj2.type.includes("ALIEN"))) {
+                        incrementScore(100); // Add 100 points for hitting an alien
+                        const alien = obj1.type.includes("ALIEN") ? obj1 : obj2
+                        if (alien.projectileTimer != undefined) clearInterval(alien.projectileTimer)
+                    }
+
+                    // Remove both objects from the scene
+
+
+                    //inputTriangles.splice(j, 1);
+                    //inputTriangles.splice(i, 1);
+
+                    inputTriangles[i] = undefined
+                    inputTriangles[j] = undefined
+
+                    console.log(inputTriangles.length)
+
+                    descendingCount -= 1
+
+                    //i--; // Adjust loop index after removing objects
+                    //j--;
+                    break;
+                }
+            }
         }
-        //}
     }
 }
+
+
+function npcMarch() {
+    var lookAt = vec3.create(), viewRight = vec3.create(), temp = vec3.create();
+    vec3.normalize(lookAt, vec3.subtract(temp, Center, Eye));
+    vec3.normalize(viewRight, vec3.cross(temp, lookAt, Up));
+    npcMarchInt = setInterval(() => {
+        if (marchIndex == 4) {
+            marchIndex = 1
+            marchDist *= -1
+        }
+
+        for (var whichTri = 0; whichTri < inputTriangles.length; whichTri++) {
+            if (inputTriangles[whichTri] == undefined) continue
+            if (inputTriangles[whichTri].type == "ALIEN1" && !inputTriangles[whichTri].startMotion) {
+                inputTriangles[whichTri].material.ambient = marchIndex % 2 == 0 ? [1, 0, 0] : [0, 1, 0];
+                inputTriangles[whichTri].material.diffuse = marchIndex % 2 == 0 ? [1, 0.5, 0.5] : [0.5, 1, 0.5];
+                var offset = vec3.create();
+                vec3.scale(offset, viewRight, marchDist * alienSpeedMultiplier);
+                vec3.add(inputTriangles[whichTri].translation, inputTriangles[whichTri].translation, offset);
+            }
+        }
+        marchIndex += 1;
+    }, 500); // Stagger descent every second
+}
+
+function checkGameWin() {
+    setInterval(() => {
+
+        var alienCount = 0;
+        for (var i = 0; i < inputTriangles.length; i++) {
+            if (inputTriangles[i] != undefined && inputTriangles[i].type.includes("ALIEN")) alienCount += 1;
+        }
+
+        if (alienCount == 0) advanceToNextLevel()
+    }, 500)
+}
+
 // render the loaded model
 function renderModels() {
+
+
     //renderLoop += 1
 
     // construct the model transform matrix, based on model state
@@ -987,7 +1532,6 @@ function renderModels() {
     } // end make model transform
 
     // var hMatrix = mat4.create(); // handedness matrix
-    var pMatrix = mat4.create(); // projection matrix
     var vMatrix = mat4.create(); // view matrix
     var pvMatrix = mat4.create(); // hand * proj * view matrices
     var pvmMatrix = mat4.create(); // hand * proj * view * model matrices
@@ -997,24 +1541,27 @@ function renderModels() {
 
     // set up projection and view
     // mat4.fromScaling(hMatrix,vec3.fromValues(-1,1,1)); // create handedness matrix
-    mat4.perspective(pMatrix, 0.5 * Math.PI, 1, 0.1, 10); // create projection matrix
+    // mat4.perspective(pMatrix, 0.5 * Math.PI, 1, 0.1, 10); // create projection matrix
+
     mat4.lookAt(vMatrix, Eye, Center, Up); // create view matrix
     mat4.multiply(pvMatrix, pvMatrix, pMatrix); // projection
     mat4.multiply(pvMatrix, pvMatrix, vMatrix); // projection * view
 
 
     //update Alien position
-    npcMotion()
-    bulletMove()
-
+    //bulletMove()
+    moveProjectiles()
     // render each triangle set
+    let tempCount = 0;
     var currSet; // the tri set and its material properties
     for (var whichTriSet = 0; whichTriSet < numTriangleSets; whichTriSet++) {
-
+        if (inputTriangles[whichTriSet] == undefined) continue
+        tempCount += 1
         // painters algoithm used to make sure the order in which the triangles are used is dictated by the model's z. This is a naive implementation that relies on the model center's z
         //let key = keysSorted[whichTriSet];
         let key = whichTriSet
         currSet = inputTriangles[key];
+        if (currSet == undefined) continue
         // make model transform, add to view project
         var mMatrix = mat4.create(); // model matrix
         makeModelTransform(currSet, mMatrix);
@@ -1058,21 +1605,37 @@ function renderModels() {
         gl.drawElements(gl.TRIANGLES, 3 * triSetSizes[key], gl.UNSIGNED_SHORT, 0); // render
 
     } // end for each triangle set
-
+    console.log(tempCount)
     detectCollisions()
 
-
 } // end render model
+
+
+
+
 
 
 /* MAIN -- HERE is where execution begins after window load */
 
 function main() {
+    document.body.addEventListener('click', () => {
+        galaxianMusic.play().catch((error) => console.log("Music failed to play:", error));
+    }, { once: true }); // Ensures this runs only once
 
     setupWebGL(); // set up the webGL environment
     loadModels(); // load in the models from tri file
     setupShaders(); // setup the webGL shaders
     prepareScene();
+    checkGameWin();
     renderModels(); // draw the triangles using webGL
+    startAlienDescent();
+    npcMarch();
+    npcMotion()
+    //applyMovement();
+    updatePlayerPosition();
+    initializeShotSound();
+    galaxianMusic.play().catch((error) => console.log("Galaxian music failed to play:", error));
+
+
 
 } // end main
