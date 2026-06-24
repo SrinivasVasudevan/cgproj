@@ -89,6 +89,8 @@ var multiplayer = true;
 var pMatrix = mat4.create(); // projection matrix
 mat4.ortho(pMatrix, -1, 1, -1, 1, 0.1, 10); // Orthographic projection
 
+const powerUpTypes = [];
+
 //EXTRA CREDIT:
 
 var score = 0;
@@ -186,8 +188,8 @@ let isFrozen = false; // Track freeze state
 let isInvulnerable = false; // Track invulnerability state
 
 function spawnPowerUp() {
-    const types = ["freeze", "invulnerability"];
-    const type = types[Math.floor(Math.random() * types.length)]; // Randomly pick a power-up type
+    powerUpTypes.push("invulnerability");
+    const type = powerUpTypes[Math.floor(Math.random() * powerUpTypes.length)]; // Randomly pick a power-up type
     activatePowerUp(type); // Directly activate the power-up
     updatePowerUpDisplay(type); // Update the UI to show the active power-up
     console.log(`Power-Up Granted: ${type}`); // Debug log
@@ -775,6 +777,9 @@ function handleKeyDown(event) {
             break;
         case "KeyY":
             advanceToNextLevel(); // Advance to the next level
+            break;
+        case "KeyB":
+            powerUpTypes.push("freeze")
             break;
         case "KeyM":
             multiplayer = !multiplayer;
